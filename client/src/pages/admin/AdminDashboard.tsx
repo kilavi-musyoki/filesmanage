@@ -1,4 +1,3 @@
-import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Files, Users, FolderOpen, Upload, Shield } from 'lucide-react';
 import api from '../../api/client';

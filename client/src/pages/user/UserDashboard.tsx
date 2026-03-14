@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Search, Download, Eye, FileText, Image, FileSpreadsheet, Archive } from 'lucide-react';
 import api from '../../api/client';
@@ -31,7 +31,7 @@ function getFileIcon(mimeType: string) {
 }
 
 export default function UserDashboard() {
-  const { user } = useAuth();
+  useAuth();
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
 
