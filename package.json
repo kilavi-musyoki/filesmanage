@@ -1,0 +1,13 @@
+{
+  "name": "sfms",
+  "version": "1.0.0",
+  "description": "Secure File Management System",
+  "private": true,
+  "scripts": {
+    "dev:server": "cd server && npm run dev",
+    "dev:client": "cd client && npm run dev",
+    "build:server": "cd server && npm run build",
+    "build:client": "cd client && npm run build",
+    "lint": "cd server && npm run lint && cd ../client && npm run lint"
+  }
+}

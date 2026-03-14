@@ -1,0 +1,219 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Users ───────────────────────────────────────────────
+model User {
+  id               String   @id @default(uuid()) @db.Char(36)
+  name             String   @db.VarChar(255)
+  email            String   @unique @db.VarChar(320)
+  passwordHash     String   @map("password_hash") @db.VarChar(255)
+  role             UserRole @default(user)
+  status           Int      @default(1) @db.TinyInt  // 1 = active, 0 = deactivated
+  canUpload        Int      @default(0) @map("can_upload") @db.TinyInt
+  mustChangePw     Int      @default(1) @map("must_change_pw") @db.TinyInt
+  failedLoginCount Int      @default(0) @map("failed_login_count")
+  lockedUntil      DateTime? @map("locked_until")
+  lastLoginAt      DateTime? @map("last_login_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  // Relations
+  uploadedFiles       File[]              @relation("UploadedBy")
+  grantedPermissions  FilePermission[]    @relation("GrantedBy")
+  filePermissions     FilePermission[]    @relation("UserPermissions")
+  actorLogs           ActivityLog[]       @relation("LogActor")
+  targetUserLogs      ActivityLog[]       @relation("LogTargetUser")
+  createdFolders      Folder[]            @relation("FolderCreator")
+  recommendationsGiven    RoleRecommendation[] @relation("RecommendedBy")
+  recommendationsReceived RoleRecommendation[] @relation("RecommendationTarget")
+  recommendationsActioned RoleRecommendation[] @relation("ActionedBy")
+  passwordResetTokens     PasswordResetToken[]
+  refreshTokens           RefreshToken[]
+  notifications           Notification[]
+
+  @@map("users")
+}
+
+enum UserRole {
+  super_admin
+  admin
+  user
+}
+
+// ─── Folders ─────────────────────────────────────────────
+model Folder {
+  id        String   @id @default(uuid()) @db.Char(36)
+  name      String   @db.VarChar(255)
+  parentId  String?  @map("parent_id") @db.Char(36)
+  createdBy String   @map("created_by") @db.Char(36)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // Relations
+  parent   Folder?  @relation("FolderHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  children Folder[] @relation("FolderHierarchy")
+  creator  User     @relation("FolderCreator", fields: [createdBy], references: [id])
+  files    File[]
+
+  @@map("folders")
+}
+
+// ─── Files ───────────────────────────────────────────────
+model File {
+  id                   String       @id @default(uuid()) @db.Char(36)
+  originalName         String       @map("original_name") @db.VarChar(255)
+  storageKey           String       @unique @map("storage_key") @db.VarChar(768)
+  mimeType             String       @map("mime_type") @db.VarChar(127)
+  sizeBytes            BigInt       @map("size_bytes") @db.UnsignedBigInt
+  uploadedBy           String       @map("uploaded_by") @db.Char(36)
+  uploadStatus         UploadStatus @default(published) @map("upload_status")
+  deleteGraceExpiresAt DateTime?    @map("delete_grace_expires_at")
+  folderId             String?      @map("folder_id") @db.Char(36)
+  description          String?      @db.Text
+  createdAt            DateTime     @default(now()) @map("created_at")
+
+  // Relations
+  uploader    User             @relation("UploadedBy", fields: [uploadedBy], references: [id])
+  folder      Folder?          @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  permissions FilePermission[]
+  targetLogs  ActivityLog[]    @relation("LogTargetFile")
+
+  @@index([folderId], map: "idx_files_folder_id")
+  @@index([uploadStatus], map: "idx_files_upload_status")
+  @@index([uploadedBy], map: "idx_files_uploaded_by")
+  @@map("files")
+}
+
+enum UploadStatus {
+  published
+  deleted
+}
+
+// ─── File Permissions ────────────────────────────────────
+model FilePermission {
+  id        String   @id @default(uuid()) @db.Char(36)
+  fileId    String   @map("file_id") @db.Char(36)
+  userId    String   @map("user_id") @db.Char(36)
+  grantedBy String   @map("granted_by") @db.Char(36)
+  grantedAt DateTime @default(now()) @map("granted_at")
+
+  // Relations
+  file    File @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  user    User @relation("UserPermissions", fields: [userId], references: [id], onDelete: Cascade)
+  granter User @relation("GrantedBy", fields: [grantedBy], references: [id])
+
+  @@unique([fileId, userId], map: "uq_file_permissions")
+  @@index([userId], map: "idx_fp_user_id")
+  @@map("file_permissions")
+}
+
+// ─── Activity Logs ───────────────────────────────────────
+model ActivityLog {
+  id           String   @id @default(uuid()) @db.Char(36)
+  eventType    String   @map("event_type") @db.VarChar(64)
+  actorId      String?  @map("actor_id") @db.Char(36)
+  targetUserId String?  @map("target_user_id") @db.Char(36)
+  targetFileId String?  @map("target_file_id") @db.Char(36)
+  ipAddress    String?  @map("ip_address") @db.VarChar(45)
+  metadata     Json?
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  // Relations
+  actor      User? @relation("LogActor", fields: [actorId], references: [id], onDelete: SetNull)
+  targetUser User? @relation("LogTargetUser", fields: [targetUserId], references: [id], onDelete: SetNull)
+  targetFile File? @relation("LogTargetFile", fields: [targetFileId], references: [id], onDelete: SetNull)
+
+  @@index([actorId], map: "idx_logs_actor_id")
+  @@index([eventType], map: "idx_logs_event_type")
+  @@index([createdAt], map: "idx_logs_created_at")
+  @@index([targetFileId], map: "idx_logs_target_file_id")
+  @@index([eventType, createdAt], map: "idx_logs_event_type_created_at")
+  @@map("activity_logs")
+}
+
+// ─── Role Recommendations ────────────────────────────────
+model RoleRecommendation {
+  id              String               @id @default(uuid()) @db.Char(36)
+  recommendedBy   String               @map("recommended_by") @db.Char(36)
+  targetUserId    String               @map("target_user_id") @db.Char(36)
+  targetRole      UserRole             @map("target_role")
+  reason          String?              @db.Text
+  status          RecommendationStatus @default(pending)
+  actionedBy      String?              @map("actioned_by") @db.Char(36)
+  actionedAt      DateTime?            @map("actioned_at")
+  rejectionReason String?              @map("rejection_reason") @db.Text
+  expiresAt       DateTime             @map("expires_at")
+  createdAt       DateTime             @default(now()) @map("created_at")
+
+  // Relations
+  recommender User  @relation("RecommendedBy", fields: [recommendedBy], references: [id])
+  targetUser  User  @relation("RecommendationTarget", fields: [targetUserId], references: [id])
+  actioner    User? @relation("ActionedBy", fields: [actionedBy], references: [id], onDelete: SetNull)
+
+  @@index([status], map: "idx_rr_status")
+  @@index([targetUserId], map: "idx_rr_target_user_id")
+  @@map("role_recommendations")
+}
+
+enum RecommendationStatus {
+  pending
+  approved
+  rejected
+  expired
+}
+
+// ─── Password Reset Tokens ──────────────────────────────
+model PasswordResetToken {
+  id        String    @id @default(uuid()) @db.Char(36)
+  userId    String    @map("user_id") @db.Char(36)
+  tokenHash String    @unique @map("token_hash") @db.VarChar(255)
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "idx_prt_user_id")
+  @@map("password_reset_tokens")
+}
+
+// ─── Refresh Tokens ──────────────────────────────────────
+model RefreshToken {
+  id         String    @id @default(uuid()) @db.Char(36)
+  userId     String    @map("user_id") @db.Char(36)
+  tokenHash  String    @unique @map("token_hash") @db.VarChar(255)
+  deviceInfo String?   @map("device_info") @db.VarChar(255)
+  expiresAt  DateTime  @map("expires_at")
+  revokedAt  DateTime? @map("revoked_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "idx_rt_user_id")
+  @@map("refresh_tokens")
+}
+
+// ─── Notifications ───────────────────────────────────────
+model Notification {
+  id          String   @id @default(uuid()) @db.Char(36)
+  userId      String   @map("user_id") @db.Char(36)
+  type        String   @db.VarChar(64)
+  title       String   @db.VarChar(255)
+  message     String?  @db.Text
+  referenceId String?  @map("reference_id") @db.Char(36)
+  isRead      Int      @default(0) @map("is_read") @db.TinyInt
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead], map: "idx_notif_user_unread")
+  @@map("notifications")
+}
