@@ -1,4 +1,3 @@
-import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -16,6 +15,7 @@ import superAdminRoutes from './routes/superadmin';
 import folderRoutes from './routes/folders';
 import notificationRoutes from './routes/notifications';
 import prisma from './config/database';
+import './services/scheduledJobs'; // Start background scheduled jobs
 
 const app = express();
 

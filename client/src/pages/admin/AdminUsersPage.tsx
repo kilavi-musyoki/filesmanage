@@ -1,8 +1,32 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { UserPlus, X, ToggleLeft, ToggleRight, ShieldAlert, RotateCcw, Key } from 'lucide-react';
+import { UserPlus, X, ToggleLeft, ToggleRight, ShieldAlert, RotateCcw, Key, ListFilter } from 'lucide-react';
 import api from '../../api/client';
 import { useAuth } from '../../contexts/AuthContext';
+
+const CATEGORIES = [
+  "Budget & Procurement plans",
+  "System Admn Gen Correspondence",
+  "Academics & Admn",
+  "Staffing & Renewal of Contracts",
+  "ICT Policies",
+  "Website administration",
+  "Reports",
+  "Internet Services",
+  "Proposal & collaborations",
+  "Performance Contracting",
+  "Staff training",
+  "Computer Equipments & Accessories",
+  "ICT Services",
+  "Digital & Automation",
+  "KENET",
+  "ERP",
+  "ERP Rights",
+  "Departmental Meetings",
+  "Attachment & Internships",
+  "Government Compliance",
+  "Equipment Movement-Asset Management"
+];
 
 interface UserRow {
   id: string;
@@ -14,6 +38,7 @@ interface UserRow {
   last_login_at: string | null;
   created_at: string;
   files_accessible: number;
+  allowedCategories?: string[] | null;
 }
 
 
@@ -29,6 +54,9 @@ export default function AdminUsersPage() {
   const [recRole, setRecRole] = useState('admin');
   const [recReason, setRecReason] = useState('');
   const [toast, setToast] = useState('');
+
+  const [showCategories, setShowCategories] = useState<UserRow | null>(null);
+  const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
 
   const showToast = (msg: string) => { setToast(msg); setTimeout(() => setToast(''), 3000); };
 
@@ -70,6 +98,17 @@ export default function AdminUsersPage() {
     mutationFn: ({ id, target_role, reason }: { id: string; target_role: string; reason: string }) =>
       api.post(`/admin/users/${id}/recommend-role`, { target_role, reason }),
     onSuccess: () => { setShowRecommend(null); showToast('Role recommendation submitted to Super Admins.'); },
+  });
+
+  const categoriesMutation = useMutation({
+    mutationFn: ({ id, categories }: { id: string; categories: string[] }) =>
+      api.patch(`/admin/users/${id}/categories`, { allowedCategories: categories }),
+    onSuccess: () => { 
+      qc.invalidateQueries({ queryKey: ['admin-users'] });
+      setShowCategories(null);
+      showToast('Allowed categories updated.');
+    },
+    onError: (e: any) => showToast(e.response?.data?.error?.message || 'Failed to update categories.'),
   });
 
   const users: UserRow[] = data?.data || [];
@@ -129,6 +168,11 @@ export default function AdminUsersPage() {
                       {u.id !== self?.id && (
                         <>
                           <button className="btn btn-ghost btn-sm" onClick={() => resetPwMutation.mutate(u.id)} title="Reset password"><Key size={15} /></button>
+                          {(self?.role === 'super_admin' || (self?.role === 'admin' && u.role === 'user')) && (
+                            <button className="btn btn-ghost btn-sm" onClick={() => { setShowCategories(u); setSelectedCategories(u.allowedCategories || []); }} title="Manage Categories">
+                              <ListFilter size={15} />
+                            </button>
+                          )}
                           {(self?.role === 'admin') && (
                             <button className="btn btn-ghost btn-sm" onClick={() => { setShowRecommend(u); setRecRole('admin'); setRecReason(''); }} title="Recommend role change">
                               <ShieldAlert size={15} />
@@ -226,6 +270,51 @@ export default function AdminUsersPage() {
               <button className="btn btn-primary" disabled={recommendMutation.isPending}
                 onClick={() => recommendMutation.mutate({ id: showRecommend.id, target_role: recRole, reason: recReason })}>
                 {recommendMutation.isPending ? 'Submitting…' : 'Submit Recommendation'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Manage Categories Modal */}
+      {showCategories && (
+        <div className="modal-backdrop" onClick={() => setShowCategories(null)}>
+          <div className="modal" style={{ maxWidth: '500px' }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2>Allowed Categories</h2>
+              <button className="btn btn-ghost btn-sm" onClick={() => setShowCategories(null)}><X size={18} /></button>
+            </div>
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', maxHeight: '60vh', overflowY: 'auto' }}>
+              <p style={{ fontSize: 'var(--font-size-sm)', color: 'var(--text-secondary)' }}>
+                Select the categories that <strong>{showCategories.name}</strong> is allowed to view.
+              </p>
+              
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 'var(--space-2)' }}>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSelectedCategories(CATEGORIES)}>Select All</button>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSelectedCategories([])}>Clear All</button>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 'var(--space-2)' }}>
+                {CATEGORIES.map(cat => (
+                  <label key={cat} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--font-size-sm)', cursor: 'pointer', padding: 'var(--space-2)', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-default)' }}>
+                    <input 
+                      type="checkbox" 
+                      checked={selectedCategories.includes(cat)}
+                      onChange={(e) => {
+                        if (e.target.checked) setSelectedCategories([...selectedCategories, cat]);
+                        else setSelectedCategories(selectedCategories.filter(c => c !== cat));
+                      }}
+                    />
+                    {cat}
+                  </label>
+                ))}
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button className="btn btn-secondary" onClick={() => setShowCategories(null)}>Cancel</button>
+              <button className="btn btn-primary" disabled={categoriesMutation.isPending}
+                onClick={() => categoriesMutation.mutate({ id: showCategories.id, categories: selectedCategories })}>
+                {categoriesMutation.isPending ? 'Saving…' : 'Save Categories'}
               </button>
             </div>
           </div>

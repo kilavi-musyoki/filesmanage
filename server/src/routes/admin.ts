@@ -93,7 +93,7 @@ router.post(
       const { name, email, role } = req.body;
 
       // Generate temporary password
-      const tempPassword = crypto.randomBytes(12).toString('base64').slice(0, 16) + '!A1';
+      const tempPassword = 'Password123!';
       const passwordHash = await authService.hashPassword(tempPassword);
 
       const user = await prisma.user.create({
@@ -156,9 +156,15 @@ router.patch(
   validate(updateUserSchema),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
+      // Explicitly pick only allowed fields to prevent mass-assignment
+      const { name, email } = req.body;
+      const data: Record<string, string> = {};
+      if (name !== undefined) data.name = name;
+      if (email !== undefined) data.email = email;
+
       const user = await prisma.user.update({
         where: { id: req.params.id },
-        data: req.body,
+        data,
         select: { id: true, name: true, email: true, role: true },
       });
       res.json(user);
@@ -317,6 +323,48 @@ router.patch(
   }
 );
 
+// ─── PATCH /admin/users/:id/categories ─────────────────
+router.patch(
+  '/users/:id/categories',
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const authReq = req as AuthRequest;
+      const { allowedCategories } = req.body;
+
+      if (!Array.isArray(allowedCategories)) {
+        throw new AppError(400, 'INVALID_DATA', 'allowedCategories must be an array of strings');
+      }
+
+      const targetId = req.params.id;
+      const targetUser = await prisma.user.findUnique({ where: { id: targetId } });
+      if (!targetUser) throw new AppError(404, 'USER_NOT_FOUND', 'User not found');
+
+      // Security: Normal admins can only edit 'user' roles.
+      if (authReq.user!.role !== 'super_admin' && targetUser.role !== 'user') {
+        throw new AppError(403, 'FORBIDDEN', 'Only Super Admins can edit categories for other Admins');
+      }
+
+      const user = await prisma.user.update({
+        where: { id: targetId },
+        data: { allowedCategories },
+        select: { id: true, name: true, allowedCategories: true },
+      });
+
+      await logActivity({
+        eventType: 'USER_CATEGORIES_UPDATED',
+        actorId: authReq.user!.id,
+        targetUserId: targetId,
+        ipAddress: req.ip || '',
+        metadata: { allowedCategories },
+      });
+
+      res.json({ message: 'User categories updated successfully', user });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
 // ─── POST /admin/users/:id/recommend-role ──────────────
 router.post(
   '/users/:id/recommend-role',
@@ -385,16 +433,63 @@ router.post(
 // FILE MANAGEMENT (Admin)
 // ═══════════════════════════════════════════════════════
 
+// ─── PATCH /admin/files/:id ────────────────────────────
+router.patch(
+  '/files/:id',
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const authReq = req as AuthRequest;
+      const fileId = req.params.id;
+      const { category, source_origin, comment } = req.body;
+
+      const file = await prisma.file.findUnique({ where: { id: fileId } });
+      if (!file) throw new AppError(404, 'FILE_NOT_FOUND', 'File not found');
+
+      const updatedFile = await prisma.file.update({
+        where: { id: fileId },
+        data: {
+          category: category !== undefined ? category : file.category,
+          sourceOrigin: source_origin !== undefined ? source_origin : file.sourceOrigin,
+          comment: comment !== undefined ? comment : file.comment,
+        },
+      });
+
+      await logActivity({
+        eventType: 'FILE_METADATA_UPDATED',
+        actorId: authReq.user!.id,
+        targetUserId: file.uploadedBy,
+        ipAddress: req.ip || '',
+        metadata: { fileId, category, source_origin, comment },
+      });
+
+      res.json({ message: 'File metadata updated successfully', file: updatedFile });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
 // ─── POST /admin/files/upload — Presigned URL for admin upload
 router.post(
   '/files/upload',
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const authReq = req as AuthRequest;
-      const { file_name, mime_type, size_bytes, folder_id } = req.body;
+      const { file_name, mime_type, size_bytes, folder_id, comment, source_origin, category } = req.body;
 
-      if (!file_name || !mime_type || !size_bytes) {
-        throw new AppError(400, 'MISSING_FIELDS', 'file_name, mime_type and size_bytes are required');
+      if (!file_name || !mime_type || !size_bytes || !comment || !source_origin || !category) {
+        throw new AppError(400, 'MISSING_FIELDS', 'file_name, mime_type, size_bytes, comment, source_origin, and category are required');
+      }
+
+      // Validate MIME type (same rules as user uploads)
+      const { config: appConfig } = await import('../config');
+      if (!appConfig.upload.allowedMimeTypes.includes(mime_type)) {
+        throw new AppError(415, 'UNSUPPORTED_MIME_TYPE', `File type ${mime_type} is not allowed`);
+      }
+
+      // Validate file size
+      if (size_bytes > appConfig.upload.maxFileSize) {
+        throw new AppError(413, 'FILE_TOO_LARGE', `File exceeds maximum allowed size of ${appConfig.upload.maxFileSize / 1048576}MB`);
       }
 
       const storageKey = `admin/${authReq.user!.id}/${Date.now()}-${file_name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
@@ -407,6 +502,9 @@ router.post(
           sizeBytes: BigInt(size_bytes),
           uploadedBy: authReq.user!.id,
           folderId: folder_id || null,
+          comment,
+          sourceOrigin: source_origin,
+          category,
           uploadStatus: 'published',
         },
         select: { id: true },

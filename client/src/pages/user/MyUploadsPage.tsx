@@ -1,7 +1,32 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useCallback } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Upload, Trash2, FileText, Image, FileSpreadsheet, Archive } from 'lucide-react';
+import { useDropzone } from 'react-dropzone';
+import { Upload, Trash2, FileText, Image, FileSpreadsheet, Archive, X } from 'lucide-react';
 import api from '../../api/client';
+
+const CATEGORIES = [
+  "Budget & Procurement plans",
+  "System Admn Gen Correspondence",
+  "Academics & Admn",
+  "Staffing & Renewal of Contracts",
+  "ICT Policies",
+  "Website administration",
+  "Reports",
+  "Internet Services",
+  "Proposal & collaborations",
+  "Performance Contracting",
+  "Staff training",
+  "Computer Equipments & Accessories",
+  "ICT Services",
+  "Digital & Automation",
+  "KENET",
+  "ERP",
+  "ERP Rights",
+  "Departmental Meetings",
+  "Attachment & Internships",
+  "Government Compliance",
+  "Equipment Movement-Asset Management"
+];
 
 interface UploadedFile {
   file_id: string;
@@ -41,7 +66,12 @@ export default function MyUploadsPage() {
   const [page, setPage] = useState(1);
   const [uploads, setUploads] = useState<UploadState[]>([]);
   const [folderId, setFolderId] = useState('');
-  const fileRef = useRef<HTMLInputElement>(null);
+  
+  // Modal State
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [metadata, setMetadata] = useState({ category: '', sourceOrigin: '', comment: '' });
+  const [uploading, setUploading] = useState(false);
 
   const { data, isLoading } = useQuery({
     queryKey: ['my-uploads', page],
@@ -64,10 +94,32 @@ export default function MyUploadsPage() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['my-uploads'] }),
   });
 
-  const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
-    if (!files.length) return;
-    for (const file of files) {
+  const onDrop = useCallback((acceptedFiles: File[]) => {
+    if (!acceptedFiles.length) return;
+    setPendingFiles(acceptedFiles);
+    setIsModalOpen(true);
+  }, []);
+
+  const { getRootProps, getInputProps, isDragActive, open: openDropzone } = useDropzone({
+    onDrop,
+    noClick: true, // we trigger click on button explicitly
+    noKeyboard: true
+  });
+
+  const closeAndClearModal = () => {
+    setIsModalOpen(false);
+    setPendingFiles([]);
+    setMetadata({ category: '', sourceOrigin: '', comment: '' });
+  };
+
+  const confirmUpload = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!metadata.category || !metadata.sourceOrigin || !metadata.comment) return;
+    
+    setIsModalOpen(false);
+    setUploading(true);
+
+    for (const file of pendingFiles) {
       const state: UploadState = { name: file.name, progress: 0, status: 'uploading' };
       setUploads((prev) => [...prev, state]);
       try {
@@ -76,6 +128,9 @@ export default function MyUploadsPage() {
           mime_type: file.type || 'application/octet-stream',
           size_bytes: file.size,
           folder_id: folderId || null,
+          category: metadata.category,
+          source_origin: metadata.sourceOrigin,
+          comment: metadata.comment,
         });
         await new Promise<void>((resolve, reject) => {
           const xhr = new XMLHttpRequest();
@@ -97,14 +152,31 @@ export default function MyUploadsPage() {
         setUploads((prev) => prev.map((u) => u.name === file.name ? { ...u, status: 'error' } : u));
       }
     }
-    e.target.value = '';
+    
+    setUploading(false);
+    closeAndClearModal();
   };
 
   const files: UploadedFile[] = data?.data || [];
   const pagination = data?.pagination;
 
   return (
-    <div>
+    <div {...getRootProps()} style={{ position: 'relative', minHeight: '100%', outline: 'none' }}>
+      {isDragActive && (
+        <div style={{
+          position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
+          background: 'rgba(var(--color-primary-500-rgb), 0.1)',
+          border: '2px dashed var(--color-primary-500)',
+          borderRadius: 'var(--radius-lg)',
+          zIndex: 50,
+          display: 'flex', alignItems: 'center', justifyContent: 'center'
+        }}>
+          <div style={{ background: 'var(--bg-card)', padding: 'var(--space-4) var(--space-6)', borderRadius: 'var(--radius-md)', boxShadow: 'var(--shadow-lg)' }}>
+            <h2 style={{ color: 'var(--color-primary-600)', margin: 0 }}>Drop files to upload here</h2>
+          </div>
+        </div>
+      )}
+
       <div className="page-header">
         <div>
           <h1 className="page-title">My Uploads</h1>
@@ -115,10 +187,10 @@ export default function MyUploadsPage() {
             <option value="">No folder</option>
             {foldersData?.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
           </select>
-          <button className="btn btn-primary" onClick={() => fileRef.current?.click()}>
+          <button className="btn btn-primary" onClick={openDropzone} disabled={uploading}>
             <Upload size={16} /> Upload Files
           </button>
-          <input ref={fileRef} type="file" multiple style={{ display: 'none' }} onChange={handleUpload} />
+          <input {...getInputProps()} />
         </div>
       </div>
 
@@ -154,7 +226,7 @@ export default function MyUploadsPage() {
           <div className="empty-state">
             <Upload size={48} className="empty-state-icon" />
             <h3 className="empty-state-title">No uploads yet</h3>
-            <p className="empty-state-text">Click "Upload Files" to add your first file.</p>
+            <p className="empty-state-text">Drag and drop files here, or click "Upload Files" to begin.</p>
           </div>
         ) : (
           <table className="data-table">
@@ -204,6 +276,67 @@ export default function MyUploadsPage() {
           </div>
         )}
       </div>
+
+      {isModalOpen && (
+        <div className="modal-backdrop" onClick={closeAndClearModal}>
+          <div className="modal" style={{ maxWidth: 500 }} onClick={e => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2>Upload Metadata</h2>
+              <button className="btn btn-ghost btn-sm" onClick={closeAndClearModal}><X size={18} /></button>
+            </div>
+            <form onSubmit={confirmUpload} className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+              <div style={{ background: 'var(--bg-subtle)', padding: 'var(--space-3)', borderRadius: 'var(--radius-md)', fontSize: 'var(--font-size-sm)' }}>
+                <strong>{pendingFiles.length} file{pendingFiles.length !== 1 ? 's' : ''} selected:</strong>
+                <ul style={{ margin: 'var(--space-1) 0 0 0', paddingLeft: 'var(--space-4)', maxHeight: 60, overflowY: 'auto', color: 'var(--text-secondary)' }}>
+                  {pendingFiles.map(f => <li key={f.name}>{f.name}</li>)}
+                </ul>
+              </div>
+
+              <div className="input-group">
+                <label>Category <span style={{ color: 'var(--color-danger-500)' }}>*</span></label>
+                <select 
+                  className="input" 
+                  value={metadata.category} 
+                  onChange={e => setMetadata({...metadata, category: e.target.value})}
+                  required
+                >
+                  <option value="" disabled>Select a category...</option>
+                  {CATEGORIES.map(cat => <option key={cat} value={cat}>{cat}</option>)}
+                </select>
+              </div>
+
+              <div className="input-group">
+                <label>Source / Origin <span style={{ color: 'var(--color-danger-500)' }}>*</span></label>
+                <input 
+                  type="text" 
+                  className="input" 
+                  value={metadata.sourceOrigin} 
+                  onChange={e => setMetadata({...metadata, sourceOrigin: e.target.value})}
+                  placeholder="e.g. HR Department, External Vendor, etc."
+                  required
+                />
+              </div>
+
+              <div className="input-group">
+                <label>Comment / Description <span style={{ color: 'var(--color-danger-500)' }}>*</span></label>
+                <textarea 
+                  className="input" 
+                  value={metadata.comment} 
+                  onChange={e => setMetadata({...metadata, comment: e.target.value})}
+                  placeholder="Brief context about these files..."
+                  rows={3}
+                  required
+                />
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-3)', marginTop: 'var(--space-2)' }}>
+                <button type="button" className="btn btn-secondary" onClick={closeAndClearModal}>Cancel</button>
+                <button type="submit" className="btn btn-primary" disabled={uploading}>Confirm & Upload</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

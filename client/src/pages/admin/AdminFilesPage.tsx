@@ -1,7 +1,32 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useCallback } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Search, Upload, Trash2, RefreshCcw, Shield, X, Check, FileText, Image, FileSpreadsheet, Archive } from 'lucide-react';
+import { useDropzone } from 'react-dropzone';
+import { Search, Upload, Trash2, RefreshCcw, Shield, X, Check, FileText, Image, FileSpreadsheet, Archive, Edit2 } from 'lucide-react';
 import api from '../../api/client';
+
+const CATEGORIES = [
+  "Budget & Procurement plans",
+  "System Admn Gen Correspondence",
+  "Academics & Admn",
+  "Staffing & Renewal of Contracts",
+  "ICT Policies",
+  "Website administration",
+  "Reports",
+  "Internet Services",
+  "Proposal & collaborations",
+  "Performance Contracting",
+  "Staff training",
+  "Computer Equipments & Accessories",
+  "ICT Services",
+  "Digital & Automation",
+  "KENET",
+  "ERP",
+  "ERP Rights",
+  "Departmental Meetings",
+  "Attachment & Internships",
+  "Government Compliance",
+  "Equipment Movement-Asset Management"
+];
 
 interface FileItem {
   file_id: string;
@@ -11,6 +36,9 @@ interface FileItem {
   upload_date: string;
   folder_id: string | null;
   status?: string;
+  category?: string;
+  source_origin?: string;
+  comment?: string;
 }
 
 interface UserOption { id: string; name: string; email: string; }
@@ -33,7 +61,6 @@ function FileIcon({ mime }: { mime: string }) {
 
 export default function AdminFilesPage() {
   const qc = useQueryClient();
-  const fileRef = useRef<HTMLInputElement>(null);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [showDeleted, setShowDeleted] = useState(false);
@@ -43,6 +70,15 @@ export default function AdminFilesPage() {
   const [userResults, setUserResults] = useState<UserOption[]>([]);
   const [uploadStates, setUploadStates] = useState<{ name: string; progress: number; status: string }[]>([]);
   const [folderId, setFolderId] = useState('');
+
+  const [showEditMeta, setShowEditMeta] = useState<FileItem | null>(null);
+  const [metaEdit, setMetaEdit] = useState({ category: '', source_origin: '', comment: '' });
+
+  // Modal State
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [metadata, setMetadata] = useState({ category: '', sourceOrigin: '', comment: '' });
+  const [uploading, setUploading] = useState(false);
 
   const { data: foldersData } = useQuery({
     queryKey: ['folders'],
@@ -70,6 +106,15 @@ export default function AdminFilesPage() {
   const restoreMutation = useMutation({
     mutationFn: (id: string) => api.post(`/admin/files/${id}/restore`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-files'] }),
+  });
+
+  const editMetaMutation = useMutation({
+    mutationFn: ({ id, data }: { id: string; data: any }) => api.patch(`/admin/files/${id}`, data),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin-files'] });
+      setShowEditMeta(null);
+    },
+    onError: (e: any) => alert(e.response?.data?.error?.message || 'Failed to update file metadata'),
   });
 
   const openPerms = async (file: FileItem) => {
@@ -103,10 +148,32 @@ export default function AdminFilesPage() {
     setPermsData((prev) => prev.filter((p) => p.user.id !== userId));
   };
 
-  const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
-    if (!files.length) return;
-    for (const file of files) {
+  const onDrop = useCallback((acceptedFiles: File[]) => {
+    if (!acceptedFiles.length) return;
+    setPendingFiles(acceptedFiles);
+    setIsModalOpen(true);
+  }, []);
+
+  const { getRootProps, getInputProps, isDragActive, open: openDropzone } = useDropzone({
+    onDrop,
+    noClick: true,
+    noKeyboard: true
+  });
+
+  const closeAndClearModal = () => {
+    setIsModalOpen(false);
+    setPendingFiles([]);
+    setMetadata({ category: '', sourceOrigin: '', comment: '' });
+  };
+
+  const confirmUpload = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!metadata.category || !metadata.sourceOrigin || !metadata.comment) return;
+    
+    setIsModalOpen(false);
+    setUploading(true);
+
+    for (const file of pendingFiles) {
       setUploadStates((prev) => [...prev, { name: file.name, progress: 0, status: 'uploading' }]);
       try {
         const { data } = await api.post('/admin/files/upload', {
@@ -114,6 +181,9 @@ export default function AdminFilesPage() {
           mime_type: file.type || 'application/octet-stream',
           size_bytes: file.size,
           folder_id: folderId || null,
+          category: metadata.category,
+          source_origin: metadata.sourceOrigin,
+          comment: metadata.comment,
         });
         await new Promise<void>((resolve, reject) => {
           const xhr = new XMLHttpRequest();
@@ -133,14 +203,30 @@ export default function AdminFilesPage() {
         setUploadStates((prev) => prev.map((u) => u.name === file.name ? { ...u, status: 'error' } : u));
       }
     }
-    e.target.value = '';
+    setUploading(false);
+    closeAndClearModal();
   };
 
   const files: FileItem[] = data?.data || [];
   const pagination = data?.pagination;
 
   return (
-    <div>
+    <div {...getRootProps()} style={{ position: 'relative', minHeight: '100%', outline: 'none' }}>
+      {isDragActive && (
+        <div style={{
+          position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
+          background: 'rgba(var(--color-primary-500-rgb), 0.1)',
+          border: '2px dashed var(--color-primary-500)',
+          borderRadius: 'var(--radius-lg)',
+          zIndex: 50,
+          display: 'flex', alignItems: 'center', justifyContent: 'center'
+        }}>
+          <div style={{ background: 'var(--bg-card)', padding: 'var(--space-4) var(--space-6)', borderRadius: 'var(--radius-md)', boxShadow: 'var(--shadow-lg)' }}>
+            <h2 style={{ color: 'var(--color-primary-600)', margin: 0 }}>Drop files to upload here</h2>
+          </div>
+        </div>
+      )}
+
       <div className="page-header">
         <div>
           <h1 className="page-title">File Manager</h1>
@@ -151,10 +237,10 @@ export default function AdminFilesPage() {
             <option value="">No folder</option>
             {foldersData?.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
           </select>
-          <button className="btn btn-primary" onClick={() => fileRef.current?.click()}>
+          <button className="btn btn-primary" onClick={openDropzone} disabled={uploading}>
             <Upload size={16} /> Upload Files
           </button>
-          <input ref={fileRef} type="file" multiple style={{ display: 'none' }} onChange={handleUpload} />
+          <input {...getInputProps()} />
         </div>
       </div>
 
@@ -199,7 +285,7 @@ export default function AdminFilesPage() {
           <div className="empty-state">
             <FileText size={48} className="empty-state-icon" />
             <h3 className="empty-state-title">No files found</h3>
-            <p className="empty-state-text">Upload files to get started.</p>
+            <p className="empty-state-text">Drag and drop files here, or click "Upload Files" to begin.</p>
           </div>
         ) : (
           <table className="data-table">
@@ -218,6 +304,16 @@ export default function AdminFilesPage() {
                   <td>{new Date(file.upload_date).toLocaleDateString()}</td>
                   <td style={{ textAlign: 'right' }}>
                     <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-1)' }}>
+                      <button className="btn btn-ghost btn-sm" onClick={() => {
+                        setShowEditMeta(file);
+                        setMetaEdit({ 
+                          category: file.category || '', 
+                          source_origin: file.source_origin || '', 
+                          comment: file.comment || '' 
+                        });
+                      }} title="Edit Metadata">
+                        <Edit2 size={15} />
+                      </button>
                       <button className="btn btn-ghost btn-sm" onClick={() => openPerms(file)} title="Manage Permissions">
                         <Shield size={15} />
                       </button>
@@ -297,6 +393,106 @@ export default function AdminFilesPage() {
                   </div>
                 )}
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Upload Metadata Modal */}
+      {isModalOpen && (
+        <div className="modal-backdrop" onClick={closeAndClearModal}>
+          <div className="modal" style={{ maxWidth: 500 }} onClick={e => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2>Upload Metadata</h2>
+              <button className="btn btn-ghost btn-sm" onClick={closeAndClearModal}><X size={18} /></button>
+            </div>
+            <form onSubmit={confirmUpload} className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+              <div style={{ background: 'var(--bg-subtle)', padding: 'var(--space-3)', borderRadius: 'var(--radius-md)', fontSize: 'var(--font-size-sm)' }}>
+                <strong>{pendingFiles.length} file{pendingFiles.length !== 1 ? 's' : ''} selected:</strong>
+                <ul style={{ margin: 'var(--space-1) 0 0 0', paddingLeft: 'var(--space-4)', maxHeight: 60, overflowY: 'auto', color: 'var(--text-secondary)' }}>
+                  {pendingFiles.map(f => <li key={f.name}>{f.name}</li>)}
+                </ul>
+              </div>
+
+              <div className="input-group">
+                <label>Category <span style={{ color: 'var(--color-danger-500)' }}>*</span></label>
+                <select 
+                  className="input" 
+                  value={metadata.category} 
+                  onChange={e => setMetadata({...metadata, category: e.target.value})}
+                  required
+                >
+                  <option value="" disabled>Select a category...</option>
+                  {CATEGORIES.map(cat => <option key={cat} value={cat}>{cat}</option>)}
+                </select>
+              </div>
+
+              <div className="input-group">
+                <label>Source / Origin <span style={{ color: 'var(--color-danger-500)' }}>*</span></label>
+                <input 
+                  type="text" 
+                  className="input" 
+                  value={metadata.sourceOrigin} 
+                  onChange={e => setMetadata({...metadata, sourceOrigin: e.target.value})}
+                  placeholder="e.g. HR Department, External Vendor, etc."
+                  required
+                />
+              </div>
+
+              <div className="input-group">
+                <label>Comment / Description <span style={{ color: 'var(--color-danger-500)' }}>*</span></label>
+                <textarea 
+                  className="input" 
+                  value={metadata.comment} 
+                  onChange={e => setMetadata({...metadata, comment: e.target.value})}
+                  placeholder="Brief context about these files..."
+                  rows={3}
+                  required
+                />
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-3)', marginTop: 'var(--space-2)' }}>
+                <button type="button" className="btn btn-secondary" onClick={closeAndClearModal}>Cancel</button>
+                <button type="submit" className="btn btn-primary" disabled={uploading}>Confirm & Upload</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Metadata Modal */}
+      {showEditMeta && (
+        <div className="modal-backdrop" onClick={() => setShowEditMeta(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2>Edit File Metadata</h2>
+              <button className="btn btn-ghost btn-sm" onClick={() => setShowEditMeta(null)}><X size={18} /></button>
+            </div>
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+              <div className="input-group">
+                <label>Category *</label>
+                <select className="input" value={metaEdit.category} onChange={(e) => setMetaEdit({ ...metaEdit, category: e.target.value })}>
+                  <option value="" disabled>Select a category</option>
+                  {CATEGORIES.map(cat => <option key={cat} value={cat}>{cat}</option>)}
+                </select>
+              </div>
+              <div className="input-group">
+                <label>Source / Origin *</label>
+                <input type="text" className="input" placeholder="e.g. Finance Dept"
+                  value={metaEdit.source_origin} onChange={(e) => setMetaEdit({ ...metaEdit, source_origin: e.target.value })} />
+              </div>
+              <div className="input-group">
+                <label>Brief Comment / Description *</label>
+                <textarea className="input" rows={3} placeholder="Add a comment about this file..."
+                  value={metaEdit.comment} onChange={(e) => setMetaEdit({ ...metaEdit, comment: e.target.value })} />
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button className="btn btn-secondary" onClick={() => setShowEditMeta(null)}>Cancel</button>
+              <button className="btn btn-primary" disabled={editMetaMutation.isPending || !metaEdit.category || !metaEdit.source_origin || !metaEdit.comment}
+                onClick={() => editMetaMutation.mutate({ id: showEditMeta.file_id, data: metaEdit })}>
+                {editMetaMutation.isPending ? 'Saving...' : 'Save Changes'}
+              </button>
             </div>
           </div>
         </div>

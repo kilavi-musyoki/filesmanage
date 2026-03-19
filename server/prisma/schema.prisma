@@ -20,6 +20,7 @@ model User {
   failedLoginCount Int      @default(0) @map("failed_login_count")
   lockedUntil      DateTime? @map("locked_until")
   lastLoginAt      DateTime? @map("last_login_at")
+  allowedCategories Json?    @map("allowed_categories")
   createdAt        DateTime  @default(now()) @map("created_at")
   updatedAt        DateTime  @updatedAt @map("updated_at")
 
@@ -50,6 +51,7 @@ enum UserRole {
 model Folder {
   id        String   @id @default(uuid()) @db.Char(36)
   name      String   @db.VarChar(255)
+  category  String   @db.VarChar(100)
   parentId  String?  @map("parent_id") @db.Char(36)
   createdBy String   @map("created_by") @db.Char(36)
   createdAt DateTime @default(now()) @map("created_at")
@@ -75,6 +77,9 @@ model File {
   deleteGraceExpiresAt DateTime?    @map("delete_grace_expires_at")
   folderId             String?      @map("folder_id") @db.Char(36)
   description          String?      @db.Text
+  comment              String       @db.Text
+  sourceOrigin         String       @map("source_origin") @db.VarChar(255)
+  category             String       @db.VarChar(100)
   createdAt            DateTime     @default(now()) @map("created_at")
 
   // Relations

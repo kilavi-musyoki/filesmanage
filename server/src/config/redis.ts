@@ -2,7 +2,7 @@ import Redis from 'ioredis';
 import { config } from './index';
 
 const redis = new Redis(config.redisUrl, {
-  maxRetriesPerRequest: 3,
+  maxRetriesPerRequest: null, // Must be null for rate-limiter-flexible compatibility
   retryStrategy(times: number) {
     const delay = Math.min(times * 50, 2000);
     return delay;

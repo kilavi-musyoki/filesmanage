@@ -24,14 +24,22 @@ router.get(
       const authReq = req as AuthRequest;
       const { page, per_page } = req.query as any;
       const skip = (page - 1) * per_page;
-      const isAdmin = authReq.user!.role === 'admin' || authReq.user!.role === 'super_admin';
+      const isSuperAdmin = authReq.user!.role === 'super_admin';
+      const allowedCategories = authReq.user!.allowedCategories as string[] | null;
 
-      const where = isAdmin
-        ? { uploadStatus: 'published' as const }
-        : {
-            uploadStatus: 'published' as const,
-            permissions: { some: { userId: authReq.user!.id } },
-          };
+      const where: any = { uploadStatus: 'published' as const };
+
+      if (!isSuperAdmin) {
+        if (!allowedCategories || allowedCategories.length === 0) {
+          where.category = { in: [] }; // Explicitly block if no categories assigned
+        } else {
+          where.category = { in: allowedCategories };
+        }
+
+        if (authReq.user!.role === 'user') {
+          where.permissions = { some: { userId: authReq.user!.id } };
+        }
+      }
 
       const [files, total] = await Promise.all([
         prisma.file.findMany({
@@ -45,6 +53,9 @@ router.get(
             createdAt: true,
             mimeType: true,
             folderId: true,
+            category: true,
+            sourceOrigin: true,
+            comment: true
           },
           orderBy: { createdAt: 'desc' },
         }),
@@ -59,6 +70,9 @@ router.get(
           upload_date: f.createdAt,
           mime_type: f.mimeType,
           folder_id: f.folderId,
+          category: f.category,
+          source_origin: f.sourceOrigin,
+          comment: f.comment
         })),
         pagination: { page, per_page, total },
       });
@@ -78,12 +92,23 @@ router.get(
       const authReq = req as AuthRequest;
       const { q, type, from, to, page, per_page } = req.query as any;
       const skip = (page - 1) * per_page;
-      const isAdmin = authReq.user!.role === 'admin' || authReq.user!.role === 'super_admin';
+      const isSuperAdmin = authReq.user!.role === 'super_admin';
+      const allowedCategories = authReq.user!.allowedCategories as string[] | null;
 
       const where: any = { uploadStatus: 'published' };
-      if (!isAdmin) {
-        where.permissions = { some: { userId: authReq.user!.id } };
+      
+      if (!isSuperAdmin) {
+        if (!allowedCategories || allowedCategories.length === 0) {
+          where.category = { in: [] }; // Block
+        } else {
+          where.category = { in: allowedCategories };
+        }
+
+        if (authReq.user!.role === 'user') {
+          where.permissions = { some: { userId: authReq.user!.id } };
+        }
       }
+
       if (q) {
         where.originalName = { contains: q };
       }
@@ -102,6 +127,7 @@ router.get(
           select: {
             id: true, originalName: true, sizeBytes: true,
             createdAt: true, mimeType: true, folderId: true,
+            category: true, sourceOrigin: true, comment: true
           },
           orderBy: { createdAt: 'desc' },
         }),
@@ -348,9 +374,9 @@ router.post(
         throw new AppError(403, 'UPLOAD_DISABLED', 'You do not have upload permissions. Contact your administrator.');
       }
 
-      const { file_name, mime_type, size_bytes, folder_id } = req.body;
-      if (!file_name || !mime_type || !size_bytes) {
-        throw new AppError(400, 'MISSING_FIELDS', 'file_name, mime_type and size_bytes are required');
+      const { file_name, mime_type, size_bytes, folder_id, comment, source_origin, category } = req.body;
+      if (!file_name || !mime_type || !size_bytes || !comment || !source_origin || !category) {
+        throw new AppError(400, 'MISSING_FIELDS', 'file_name, mime_type, size_bytes, comment, source_origin, and category are required');
       }
 
       // Validate MIME type
@@ -375,6 +401,9 @@ router.post(
           sizeBytes: BigInt(size_bytes),
           uploadedBy: authReq.user!.id,
           folderId: folder_id || null,
+          comment,
+          sourceOrigin: source_origin,
+          category,
           uploadStatus: 'published',
           deleteGraceExpiresAt: graceExpiry,
         },

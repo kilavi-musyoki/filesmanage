@@ -11,6 +11,7 @@ import {
 } from '../validators';
 import { AuthRequest } from '../types';
 import { config } from '../config';
+import { sendPasswordResetEmail } from '../utils/email';
 
 const router = Router();
 
@@ -79,9 +80,12 @@ router.post(
       const ip = req.ip || req.socket.remoteAddress || '';
       const token = await authService.forgotPassword(email, ip);
 
-      // In production, send the email here. For now, log it in dev.
-      if (token && config.nodeEnv === 'development') {
-        console.log(`[DEV] Password reset link: ${config.frontendUrl}/reset-password/${token}`);
+      if (token) {
+        if (config.nodeEnv === 'development') {
+          console.log(`[DEV] Password reset link: ${config.frontendUrl}/reset-password/${token}`);
+        }
+        // Send the reset email (non-blocking — errors are logged, not thrown)
+        sendPasswordResetEmail(email, token);
       }
 
       // Always return same response (PRD §3.1.4 — no user enumeration)

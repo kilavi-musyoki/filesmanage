@@ -62,7 +62,7 @@ services:
     volumes:
       - clamav_data:/var/lib/clamav
     healthcheck:
-      test: ["CMD", "clamdcheck"]
+      test: ["CMD-SHELL", "echo PING | nc localhost 3310 || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 3

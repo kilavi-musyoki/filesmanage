@@ -9,6 +9,7 @@ async function main() {
   // Create default Super Admin
   const passwordHash = await bcrypt.hash('SuperAdmin@12345', 12);
 
+
   const superAdmin = await prisma.user.upsert({
     where: { email: 'admin@sfms.local' },
     update: {},

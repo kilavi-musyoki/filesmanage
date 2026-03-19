@@ -85,3 +85,19 @@ export async function cleanupResetTokens(): Promise<void> {
     logger.error({ error }, 'Failed to cleanup reset tokens');
   }
 }
+
+// ─── Auto-start scheduled jobs ──────────────────────────
+const FIFTEEN_MINUTES = 15 * 60 * 1000;
+const SIX_HOURS = 6 * 60 * 60 * 1000;
+
+// Expire pending role recommendations every 15 minutes
+setInterval(expireRecommendations, FIFTEEN_MINUTES);
+
+// Clean up stale tokens every 6 hours
+setInterval(async () => {
+  await cleanupExpiredTokens();
+  await cleanupResetTokens();
+}, SIX_HOURS);
+
+logger.info('Scheduled jobs initialized');
+
