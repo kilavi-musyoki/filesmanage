@@ -2,7 +2,7 @@
 
 A comprehensive, secure file management system with role-based access control, virus scanning, and modern web interface.
 
-## 🚀 Features
+##  Features
 
 ### Core Functionality
 - **File Upload/Download** with progress tracking
@@ -29,13 +29,13 @@ A comprehensive, secure file management system with role-based access control, v
 - **ClamAV** for virus scanning
 - **TypeScript** throughout the stack
 
-## 📋 Prerequisites
+## Prerequisites
 
 - Node.js 18+ 
 - Docker & Docker Compose
 - Git
 
-## 🛠️ Installation & Setup
+## Installation & Setup
 
 ### 1. Clone the Repository
 ```bash
@@ -93,7 +93,7 @@ npm run dev:server  # Starts on port 3000
 npm run dev:client  # Starts on port 5173
 ```
 
-## 🏗️ Architecture
+## Architecture
 
 ### Backend (Server)
 - **Framework**: Express.js with TypeScript
@@ -122,7 +122,7 @@ npm run dev:client  # Starts on port 5173
 - **Notifications**: User notifications
 - **Role Recommendations**: Admin role management
 
-## 📁 Project Structure
+## Project Structure
 
 ```
 filesmanage/
@@ -154,7 +154,7 @@ filesmanage/
 └── package.json           # Root scripts
 ```
 
-## 🔐 Security Considerations
+##  Security Considerations
 
 ### Authentication & Authorization
 - JWT tokens with configurable expiration
@@ -176,7 +176,7 @@ filesmanage/
 - Security headers with Helmet
 - IP-based logging
 
-## 🧪 Testing
+## Testing
 
 ```bash
 # Run all tests
@@ -189,7 +189,7 @@ npm run test:integration
 npm run lint
 ```
 
-## 📦 Production Deployment
+## Production Deployment
 
 ### Environment Variables
 Ensure all production environment variables are set:
@@ -230,7 +230,7 @@ npm run db:seed         # Seed database with initial data
 npm run lint           # Run ESLint on both projects
 ```
 
-## 📚 API Documentation
+## API Documentation
 
 ### Authentication Endpoints
 - `POST /api/auth/login` - User login
@@ -260,7 +260,7 @@ npm run lint           # Run ESLint on both projects
 - `PUT /api/users/:id` - Update user
 - `DELETE /api/users/:id` - Delete user (admin only)
 
-## 🐳 Docker Services
+## Docker Services
 
 ### MySQL
 - Port: 3306
@@ -283,7 +283,7 @@ npm run lint           # Run ESLint on both projects
 - Port: 3310
 - Used for: Virus scanning
 
-## 🤝 Contributing
+##  Contributing
 
 1. Fork the repository
 2. Create a feature branch
@@ -296,7 +296,7 @@ npm run lint           # Run ESLint on both projects
 
 This project is licensed under the MIT License - see the LICENSE file for details.
 
-## 🆘 Support
+##  Support
 
 For support and questions:
 - Create an issue in the repository
